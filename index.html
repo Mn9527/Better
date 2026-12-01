@@ -125,6 +125,9 @@
     .fill-label { display: block; margin: 0 0 8px; color: #334944; font-size: 14px; font-weight: 700; }
     .fill-input { width: 100%; min-height: 50px; border: 1px solid #9aaba3; border-radius: 8px; padding: 11px 13px; background: #fff; color: #142d27; }
     .fill-input[readonly] { background: #f4f6f2; }
+    .recall-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .recall-fields [data-grade="right"] { border-color: #377963; background: #edf5ed; }
+    .recall-fields [data-grade="wrong"] { border-color: #a74b28; background: #fff1e9; }
     .feedback { margin-top: 16px; padding: 14px 16px; background: #edf5ed; border: 1px solid #c2dac8; border-radius: 10px; color: #254c3e; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
     .feedback[data-kind="wrong"] { background: #fff3e9; border-color: #ebcdb8; color: #753b27; }
     .feedback[data-kind="revealed"] { background: #f2f4f0; border-color: #cfd8d0; color: #3c5046; }
@@ -181,8 +184,8 @@
       .brand-mark { flex-basis: 31px; height: 31px; border-radius: 7px; font-size: 14px; }
       .brand-text { font-size: 14px; }
       .rail-label, .rail-foot { display: none; }
-      .modes { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
-      .mode { flex-direction: column; justify-content: center; gap: 3px; padding: 6px 0; min-height: 46px; font-size: 12px; }
+      .modes { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+      .mode { flex-direction: column; justify-content: center; gap: 3px; padding: 6px 1px; min-height: 49px; font-size: 12px; line-height: 1.35; white-space: normal; text-align: center; }
       .mode-count { font-size: 11px; }
       .topic-control { margin-top: 12px; padding-top: 10px; }
       .topic-label { margin-bottom: 6px; }
@@ -196,6 +199,7 @@
       .prompt { margin-bottom: 15px; }
       .option { min-height: 46px; padding-block: 7px; font-size: 14px; }
       .fill-input { font-size: 16px; }
+      .recall-fields { grid-template-columns: 1fr; }
       .document-toolbar { padding: 8px 10px; }
       .document-toolbar h2 { font-size: 15px; }
       .document-scroll { padding: 6px; }
@@ -212,6 +216,7 @@
         <button class="mode" type="button" data-mode="mixed">混合练习 <span class="mode-count">60</span></button>
         <button class="mode" type="button" data-mode="choice">单选题 <span class="mode-count">30</span></button>
         <button class="mode" type="button" data-mode="fill">填空题 <span class="mode-count">30</span></button>
+        <button class="mode" type="button" data-mode="recall">关键词默写 <span class="mode-count">30</span></button>
         <button class="mode" type="button" data-mode="wrong">错题重练 <span class="mode-count" id="wrong-count">0</span></button>
       </nav>
       <div class="topic-control">
@@ -238,8 +243,14 @@
         <form id="question-form" novalidate>
           <fieldset class="options" id="options" aria-labelledby="question-prompt"></fieldset>
           <div id="fill-field" hidden>
-            <label class="fill-label" for="fill-answer">填写空缺内容</label>
-            <input class="fill-input" id="fill-answer" type="text" aria-describedby="question-prompt" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="160" placeholder="输入答案">
+            <div>
+              <label class="fill-label" for="fill-answer" id="fill-label">填写空缺内容</label>
+              <input class="fill-input" id="fill-answer" type="text" aria-describedby="question-prompt" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="160" placeholder="输入答案">
+            </div>
+            <div id="second-field" hidden>
+              <label class="fill-label" for="second-answer" id="second-label">第 ② 空</label>
+              <input class="fill-input" id="second-answer" type="text" aria-describedby="question-prompt" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="160" placeholder="输入答案" disabled>
+            </div>
           </div>
           <div class="feedback" id="feedback" tabindex="-1" role="group" aria-labelledby="feedback-title" aria-describedby="feedback-answer feedback-source" hidden>
             <div class="feedback-heading"><span class="feedback-icon" id="feedback-icon" aria-hidden="true"></span><strong id="feedback-title"></strong></div>
@@ -383,12 +394,47 @@
     '坚定维护公司品牌形象，不折不扣实现客户和公司的________。', '双重商业价值', '客户和公司']
 ];
 
+const recallRows = [
+  ['企业愿景。助力①，赋能②。', '客户的成功', '员工的成长'],
+  ['企业使命。打造①，让②。', '科技化全球领先的物流供应链产品', '人类生活更美好'],
+  ['按顺序默写四个核心价值观。前两项填①，后两项填②。', '笃诚、聚力', '拓新、共赢'],
+  ['用两个四字词组默写客户与诚信原则。①，②。', '客户至上', '诚信为本'],
+  ['守住底线，①，②。', '行稳致远', '撸起袖子加油干'],
+  ['①决定上限，②决定一切。', '意愿', '态度'],
+  ['①是企业的生命线，②是品牌的护城河。', '质量', '硬核科技'],
+  ['打呆仗、①、②。', '活得久', '活得乐'],
+  ['梦想始于①，①塑造②，②迈向成功。', '坚持', '专业'],
+  ['第一性、①、②。', '求极致', '共成长'],
+  ['除“Yes”以外，还可以怎么回答客户①？不能用哪句英文回答②？', 'Yes, but...', 'Say no'],
+  ['靠谱（事事闭环）。用①做事，用②做人。', '责任心', '感恩心'],
+  ['①决定成败，凡经我手出品，②。', '细节', '必属精品'],
+  ['水滴石穿，绳锯木断。只要①，不要②。两空都填带指数 n 的表达式。', '1.01ⁿ', '0.99ⁿ', [['1.01**n', '1.01^{n}'], ['0.99**n', '0.99^{n}']]],
+  ['打不垮、①、②、勇往直前。', '压不弯', '折不断'],
+  ['关于底线和发展，按原文写出两个四字词组。①、②。', '守住底线', '倔强发展'],
+  ['匠心精神，品质，①，②。', '细心', '耐心'],
+  ['AI赋能、①。让AI成为每个岗位的②。', '降本增效', '标准配置'],
+  ['①和②，是企业的命脉，是管控重中之重。', '风险', '企业现金流'],
+  ['专注、①、②。', '专业', '成就你我他'],
+  ['①是第一生产力，②是新的生产要素。', '科学技术', '数据'],
+  ['在 P=ME2 中，M 和 E 分别代表什么？M 填①，E 填②。', '德行', '执行力'],
+  ['细节把控，①，②，极致交付。', '迅速响应', '精准落地'],
+  ['关于当天工作与持续提高，按原文补全。①，②。', '日事日清', '日清日高'],
+  ['追求①，而非②。', '责任结果导向', '工作事项的罗列'],
+  ['按 PDCA 顺序写出四个中文步骤。前两步填①，后两步填②。', '计划、执行', '检查、行动', [['计划→执行'], ['检查→行动']]],
+  ['按原文顺序写出 5W+3H。五个 W 单词填①，三个 H 表述填②。', 'What、Where、When、Who、Why', 'How、How much、How feel'],
+  ['按原文顺序默写 7S。前四项填①，后三项填②。', '整理、整顿、清扫、清洁', '素养、安全、节约'],
+  ['敬畏制度、服从上级、①、②。', '兼顾公平', '效率优先'],
+  ['坚定维护①，不折不扣实现客户和公司的②。', '公司品牌形象', '双重商业价值']
+];
+
 // If the optional choice answer is omitted, the original sentence is the answer.
 const questions = questionRows.flatMap(([sourceId, topic, source, choicePrompt, distractors, fillPrompt, fillAnswer, choiceAnswer = source, aliases = []]) => {
   const reference = { sourceId, topic, source };
+  const [recallPrompt, first, second, recallAliases = [[], []]] = recallRows[sourceId - 1];
   return [
     { ...reference, id: `c${sourceId}`, type: 'choice', prompt: choicePrompt, answer: choiceAnswer, distractors },
-    { ...reference, id: `f${sourceId}`, type: 'fill', prompt: fillPrompt, answer: fillAnswer, aliases }
+    { ...reference, id: `f${sourceId}`, type: 'fill', prompt: fillPrompt, answer: fillAnswer, aliases },
+    { ...reference, id: `r${sourceId}`, type: 'recall', prompt: recallPrompt, answers: [first, second], aliases: recallAliases }
   ];
 });
 
@@ -397,6 +443,7 @@ const questions = questionRows.flatMap(([sourceId, topic, source, choicePrompt, 
   mixed: { title: '混合练习', description: '单选点选即判分，填空按回车提交。看完反馈后按回车继续。' },
   choice: { title: '单选题', description: '点选即判分，看完反馈后按回车继续。' },
   fill: { title: '填空题', description: '按原文填写，回车提交。英文大小写、空格和常用标点不影响判分。' },
+  recall: { title: '关键词默写', description: '根据线索回忆两处原文，逐空判分。新一轮会优先练错题涉及的条目。' },
   wrong: { title: '错题重练', description: '答错或直接查看答案的题目会加入这里，答对后自动移出。' }
 };
 
@@ -460,6 +507,12 @@ function newSession(mode) {
     },
     choice: () => shuffled(choices),
     fill: () => shuffled(fills),
+    recall: () => {
+      const missedRows = new Set(mistakeIds().map(id => byId.get(id).sourceId));
+      return shuffled(pool.filter(question => question.type === 'recall'))
+        .sort((a, b) => Number(missedRows.has(b.sourceId)) - Number(missedRows.has(a.sourceId)))
+        .map(question => question.id);
+    },
     wrong: () => shuffled(mistakeIds())
   }[mode]();
   return {
@@ -467,7 +520,7 @@ function newSession(mode) {
     entries: ids.map(id => ({
       id,
       order: byId.get(id).type === 'choice' ? shuffled([0, 1, 2, 3]) : null,
-      draft: '',
+      draft: byId.get(id).type === 'recall' ? ['', ''] : '',
       result: null
     }))
   };
@@ -512,6 +565,19 @@ function openPractice(mode, topic = state.topic, focusQuestion = true) {
 function normalizeAnswer(value) {
   return value.replace(/ⁿ/g, '^n').normalize('NFKC').toLowerCase()
     .replace(/[\s,、。!?;:“”‘’"'()《》〈〉]/gu, '').replace(/\.+$/u, '');
+}
+
+function matchesAnswer(draft, answer, aliases) {
+  const normalized = normalizeAnswer(draft);
+  return [answer, ...aliases].some(candidate => normalizeAnswer(candidate) === normalized);
+}
+
+function recallGrades(question, draft) {
+  return question.answers.map((answer, index) => matchesAnswer(draft[index], answer, question.aliases[index]));
+}
+
+function hasDraft(entry) {
+  return (Array.isArray(entry.draft) ? entry.draft : [entry.draft]).some(value => value.trim());
 }
 
 function drawOptions(question, entry) {
@@ -562,34 +628,55 @@ function drawFeedback(question, entry) {
   if (!entry.result) return;
   feedback.dataset.kind = { correct: 'right', incorrect: 'wrong', revealed: 'revealed' }[entry.result];
   get('feedback-icon').textContent = { correct: '✓', incorrect: '!', revealed: 'i' }[entry.result];
-  get('feedback-title').textContent = {
+  const recall = question.type === 'recall';
+  const title = {
     correct: '答对了',
     incorrect: '这题答错了，已加入错题',
     revealed: '已查看答案，已加入错题'
   }[entry.result];
-  get('feedback-answer').textContent = `参考答案：${question.answer}`;
+  get('feedback-title').textContent = recall && entry.result === 'incorrect'
+    ? `答对 ${recallGrades(question, entry.draft).filter(Boolean).length} / 2 空，已加入错题`
+    : title;
+  const answer = recall ? `① ${question.answers[0]}　② ${question.answers[1]}` : question.answer;
+  get('feedback-answer').textContent = `参考答案：${answer}`;
   get('feedback-source').textContent = `原文第 ${question.sourceId} 条 · ${question.source}`;
 }
 
 function drawQuestion(entry, last) {
   const question = byId.get(entry.id);
   const choice = question.type === 'choice';
-  get('question-type').textContent = choice ? '单选' : '填空';
+  const recall = question.type === 'recall';
+  get('question-type').textContent = { choice: '单选', fill: '填空', recall: '默写' }[question.type];
   get('question-topic').textContent = question.topic;
   get('question-prompt').textContent = question.prompt;
   get('options').hidden = !choice;
   get('fill-field').hidden = choice;
+  get('fill-field').classList.toggle('recall-fields', recall);
+  get('second-field').hidden = !recall;
+  get('second-answer').disabled = !recall;
   if (choice) {
     drawOptions(question, entry);
   } else {
-    get('fill-answer').value = entry.draft;
-    get('fill-answer').readOnly = Boolean(entry.result);
+    const inputs = [get('fill-answer'), get('second-answer')];
+    const labels = [get('fill-label'), get('second-label')];
+    const gradedRecall = recall && entry.result && entry.result !== 'revealed';
+    const grades = gradedRecall ? recallGrades(question, entry.draft) : [];
+    const values = recall ? entry.draft : [entry.draft];
+    inputs.forEach((input, index) => {
+      const label = recall ? `第 ${'①②'[index]} 空` : '填写空缺内容';
+      const status = gradedRecall ? (grades[index] ? ' · 正确' : (values[index].trim() ? ' · 待复习' : ' · 未填写')) : '';
+      labels[index].textContent = label + status;
+      input.value = values[index] ?? '';
+      input.readOnly = Boolean(entry.result);
+      if (gradedRecall) input.dataset.grade = grades[index] ? 'right' : 'wrong';
+      else delete input.dataset.grade;
+    });
   }
   drawFeedback(question, entry);
   get('reveal').hidden = Boolean(entry.result);
   get('submit').hidden = choice && !entry.result;
   get('submit-label').textContent = entry.result ? (last ? '查看本轮成绩' : '下一题') : '提交答案';
-  get('submit').disabled = !entry.result && !entry.draft.trim();
+  get('submit').disabled = !entry.result && !hasDraft(entry);
 }
 
 function drawResult(total, right, remaining) {
@@ -622,11 +709,11 @@ function render(moveFocus = false, focusFill = false) {
   for (const button of topicFilter.children) {
     button.setAttribute('aria-pressed', String(button.dataset.topic === state.topic));
   }
-  const counts = { mixed: 0, choice: 0, fill: 0, wrong: remaining };
+  const counts = { choice: 0, fill: 0, recall: 0, wrong: remaining };
   for (const question of questions.filter(matchesTopic)) {
-    counts.mixed++;
     counts[question.type]++;
   }
+  counts.mixed = counts.choice + counts.fill;
   for (const button of modeButtons) {
     button.querySelector('.mode-count').textContent = String(counts[button.dataset.mode]);
     button.setAttribute('aria-pressed', String(button.dataset.mode === state.mode));
@@ -640,7 +727,7 @@ function render(moveFocus = false, focusFill = false) {
     drawResult(session.entries.length, right, remaining);
   }
   if (moveFocus) {
-    const focusId = focusFill && entry && !entry.result && byId.get(entry.id).type === 'fill'
+    const focusId = focusFill && entry && !entry.result && byId.get(entry.id).type !== 'choice'
       ? 'fill-answer'
       : (entry ? 'question-prompt' : 'result-title');
     get(focusId).focus();
@@ -649,10 +736,14 @@ function render(moveFocus = false, focusFill = false) {
 
 function record(reveal = false) {
   const entry = currentEntry();
-  if (!entry || entry.result || (!reveal && !entry.draft.trim())) return;
+  if (!entry || entry.result || (!reveal && !hasDraft(entry))) return;
   const question = byId.get(entry.id);
-  const correct = !reveal && (question.type === 'choice' ? entry.draft === '0' :
-    [question.answer, ...question.aliases].some(answer => normalizeAnswer(answer) === normalizeAnswer(entry.draft)));
+  const grade = {
+    choice: () => entry.draft === '0',
+    fill: () => matchesAnswer(entry.draft, question.answer, question.aliases),
+    recall: () => recallGrades(question, entry.draft).every(Boolean)
+  };
+  const correct = !reveal && grade[question.type]();
   entry.result = reveal ? 'revealed' : (correct ? 'correct' : 'incorrect');
   if (correct) delete state.mistakes[entry.id];
   else state.mistakes[entry.id] = true;
@@ -666,11 +757,12 @@ function record(reveal = false) {
   get('feedback').focus();
 }
 
-function saveDraft(value) {
+function saveDraft(value, index) {
   const entry = currentEntry();
   if (!entry || entry.result) return;
-  entry.draft = value;
-  get('submit').disabled = !value.trim();
+  if (Array.isArray(entry.draft)) entry.draft[index] = value;
+  else entry.draft = value;
+  get('submit').disabled = !hasDraft(entry);
   saveState();
 }
 
@@ -756,7 +848,8 @@ get('options').addEventListener('click', event => {
   entry.draft = option.dataset.value;
   record();
 });
-get('fill-answer').addEventListener('input', event => saveDraft(event.target.value));
+get('fill-answer').addEventListener('input', event => saveDraft(event.target.value, 0));
+get('second-answer').addEventListener('input', event => saveDraft(event.target.value, 1));
 get('reveal').addEventListener('click', () => record(true));
 get('question-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -776,6 +869,11 @@ document.addEventListener('keydown', event => {
   }
   if (event.target.closest?.('button:not(#submit):not(#restart)')) return;
   const entry = currentEntry();
+  if (entry && !entry.result && Array.isArray(entry.draft) && event.target === get('fill-answer')) {
+    event.preventDefault();
+    get('second-answer').focus();
+    return;
+  }
   if (entry && !entry.result) return;
   event.preventDefault();
   if (entry) advanceQuestion(true);
